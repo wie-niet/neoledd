@@ -6,6 +6,7 @@ After=local-fs.target
 Type=simple
 # Gebruik hier het pad naar de Python van je venv als de libraries daar staan.
 WorkingDirectory=/opt/neoledd/ 
+SyslogIdentifier=neoledd
 ExecStart=poetry run ./neoledd.py
 Restart=on-failure
 RestartSec=2
