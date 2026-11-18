@@ -1,0 +1,15 @@
+[Unit]
+Description=NeoPixel service (neoledd)
+After=local-fs.target
+
+[Service]
+Type=simple
+# Gebruik hier het pad naar de Python van je venv als de libraries daar staan.
+WorkingDirectory=/opt/neoledd/ 
+ExecStart=poetry run ./neoledd.py
+Restart=on-failure
+RestartSec=2
+# rpi_ws281x heeft root nodig (/dev/mem, /dev/vcio), dus geen User= instellen.
+
+[Install]
+WantedBy=multi-user.target
