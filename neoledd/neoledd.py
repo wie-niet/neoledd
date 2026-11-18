@@ -14,10 +14,10 @@ Protocol (binair, over een Unix stream-socket, maximaal 1 client):
         ERR_COM    communicatiefout, bijv. len != 90 (het bericht wordt genegeerd)
 
 States (None = strip met rust laten, anders een lijst van NEOPIXEL_N (r, g, b)):
-    DEFAULT_READY      bij het opstarten en nadat de client weg is
+    PIXELS_READY      bij het opstarten en nadat de client weg is
                        (netjes gesloten, crash of kill -9)
-    DEFAULT_CONNECTED  zodra een client verbindt
-    DEFAULT_SHUTDOWN   als neoledd zelf stopt (systemctl stop, Ctrl-C, crash)
+    PIXELS_CONNECTED  zodra een client verbindt
+    PIXELS_SHUTDOWN   als neoledd zelf stopt (systemctl stop, Ctrl-C, crash)
 
 Installatie (eenmalig):
     install.sh
@@ -56,9 +56,9 @@ NEOPIXEL_BRIGHTNESS = 0.3             # harde begrenzing, ongeacht wat de client
 #   [(0, 0, 0)] * NEOPIXEL_N                          alles uit
 #   [(40, 0, 0)] * 20 + [(0, 0, 0)] * 10     on_air-zone zwak rood, progressbar uit
 
-DEFAULT_READY = [(0, 0, 40)] * 20 + [(0, 0, 200),(0, 0, 0),(0, 0, 200),(0, 0, 0),(0, 0, 200)] + [(0, 0, 0)] * 5 # on_air off + 3 blok
-DEFAULT_CONNECTED = [(0, 0, 0)] * 20 + [(0, 0, 200),(0, 0, 0),(0, 0, 200)] + [(0, 0, 0)] * 7 # on_air off + 2 blok
-DEFAULT_SHUTDOWN = [(0, 0, 0)] * 20 + [(0, 0, 200)] + [(0, 0, 0)] * 9 #  on_air off + 1 blok
+PIXELS_READY = [(0, 0, 40)] * 20 + [(0, 0, 200),(0, 0, 0),(0, 0, 200),(0, 0, 0),(0, 0, 200)] + [(0, 0, 0)] * 5 # on_air off + 3 blok
+PIXELS_CONNECTED = [(0, 0, 0)] * 20 + [(0, 0, 200),(0, 0, 0),(0, 0, 200)] + [(0, 0, 0)] * 7 # on_air off + 2 blok
+PIXELS_SHUTDOWN = [(0, 0, 0)] * 20 + [(0, 0, 200)] + [(0, 0, 0)] * 9 #  on_air off + 1 blok
 
 
 # COM settings
@@ -71,8 +71,8 @@ ERR_CONN = 0x03
 
 log = logging.getLogger("neoledd")
 
-def check_state(name, state):
-    if state is not None and len(state) != NEOPIXEL_N:
+def check_pixels(name, colors):
+    if colors is not None and len(colors) != NEOPIXEL_N:
         raise ValueError(f"{name} moet None zijn of {NEOPIXEL_N} kleuren bevatten")
 
 
@@ -89,14 +89,13 @@ class Strip:
             self.pixels[i] = c
         self.pixels.show()
 
-    def apply(self, name, state):
-        """Zet een default state; None laat de strip ongemoeid."""
-        if state is None:
-            return
-        try:
-            self.write(state)
-        except Exception:
-            log.exception("%s zetten mislukt", name)
+    def write_or_none(self, colors):
+        """write colors or ignore if colors is None."""
+        if colors is not None:
+            try:
+                self.write(colors)
+            except Exception:
+                log.exception("write pixels failed!", exc_info=True)
 
 
 class Server:
@@ -129,12 +128,12 @@ class Server:
             conn.close()
             return
         conn.settimeout(2)                # een client die antwoorden niet leest, wordt gedropt
-        self.strip.apply("DEFAULT_CONNECTED", DEFAULT_CONNECTED)
+        self.strip.write_or_none(PIXELS_CONNECTED)
         try:
             conn.sendall(bytes([OK]))     # pas nu mag de client verder
         except OSError:
             conn.close()
-            self.strip.apply("DEFAULT_READY", DEFAULT_READY)
+            self.strip.write_or_none(PIXELS_READY)
             return
         self.client = conn
         self.buf.clear()
@@ -148,7 +147,7 @@ class Server:
         self.client = None
         self.buf.clear()
         log.info("client losgekoppeld")
-        self.strip.apply("DEFAULT_READY", DEFAULT_READY)
+        self.strip.write_or_none(PIXELS_READY)
 
     def on_data(self):
         try:
@@ -187,11 +186,11 @@ class Server:
 
 def main():
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    for name in ("DEFAULT_READY", "DEFAULT_CONNECTED", "DEFAULT_SHUTDOWN"):
-        check_state(name, globals()[name])
+    for name in ("PIXELS_READY", "PIXELS_CONNECTED", "PIXELS_SHUTDOWN"):
+        check_pixels(name, globals()[name])
 
     strip = Strip()
-    strip.apply("DEFAULT_READY", DEFAULT_READY)
+    strip.write_or_none(PIXELS_READY)
 
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))   # SIGINT geeft KeyboardInterrupt
 
@@ -210,7 +209,7 @@ def main():
         pass
     finally:
         log.info("afsluiten")
-        strip.apply("DEFAULT_SHUTDOWN", DEFAULT_SHUTDOWN)
+        strip.write_or_none(PIXELS_SHUTDOWN)
         srv.close()
         if os.path.exists(SOCK):
             os.unlink(SOCK)
