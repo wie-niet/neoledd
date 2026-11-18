@@ -73,7 +73,7 @@ log = logging.getLogger("neoledd")
 
 def check_pixels(name, colors):
     if colors is not None and len(colors) != NEOPIXEL_N:
-        raise ValueError(f"{name} moet None zijn of {NEOPIXEL_N} kleuren bevatten")
+        raise ValueError(f"{name} should be None or {NEOPIXEL_N} colors.")
 
 
 class Strip:
@@ -81,7 +81,7 @@ class Strip:
         self.pixels = neopixel.NeoPixel(
             NEOPIXEL_PIN, NEOPIXEL_N, brightness=NEOPIXEL_BRIGHTNESS, auto_write=False
         )
-        log.info("initialized %s NeoPixel(s) on '%s'", NEOPIXEL_N, NEOPIXEL_PIN)
+        log.info("initialized '%s' NeoPixel(s) on pin '%s'", NEOPIXEL_N, NEOPIXEL_PIN)
 
     def write(self, colors):
         log.debug("pixels.show(%s)", [f"{r:02x}{g:02x}{b:02x}" for (r,g,b) in colors])
@@ -120,7 +120,7 @@ class Server:
     def on_accept(self):
         conn, _ = self.srv.accept()
         if self.client is not None:
-            log.warning("verbinding geweigerd: er is al een client verbonden (max 1)")
+            log.warning("connection refused, 1 client is already connected (max 1)")
             try:
                 conn.sendall(bytes([ERR_CONN]))
             except OSError:
@@ -137,7 +137,7 @@ class Server:
             return
         self.client = conn
         self.buf.clear()
-        log.info("client verbonden")
+        log.info("client connected")
 
     def drop(self):
         try:
@@ -146,7 +146,7 @@ class Server:
             pass
         self.client = None
         self.buf.clear()
-        log.info("client losgekoppeld")
+        log.info("client disconnected")
         self.strip.write_or_none(PIXELS_READY)
 
     def on_data(self):
@@ -173,13 +173,13 @@ class Server:
 
     def process(self, payload):
         if len(payload) != FRAME_BYTES:
-            log.warning("ERR_COM: bericht van %d bytes, verwacht %d", len(payload), FRAME_BYTES)
+            log.warning("ERR_COM: recieved %d bytes, expected %d.", len(payload), FRAME_BYTES)
             return ERR_COM
         colors = [tuple(payload[i:i + 3]) for i in range(0, FRAME_BYTES, 3)]
         try:
             self.strip.write(colors)
-        except Exception:                 # bijv. hardwarefout
-            log.exception("frame schrijven mislukt")
+        except Exception as e:
+            log.exception("write to neoled failed. (%s)", e)
             return ERR_WRITE
         return OK
 
@@ -201,14 +201,14 @@ def main():
     shutil.chown(SOCK, group=GROUP)
     os.chmod(SOCK, 0o660)
     srv.listen()
-    log.info("klaar op %s", SOCK)
+    log.info("ready on '%s'", SOCK)
 
     try:
         Server(srv, strip).run()
     except KeyboardInterrupt:
         pass
     finally:
-        log.info("afsluiten")
+        log.info("exiting...")
         strip.write_or_none(PIXELS_SHUTDOWN)
         srv.close()
         if os.path.exists(SOCK):
