@@ -17,10 +17,10 @@ Protocol (binair, Unix stream-socket, max 1 client):
         ERR_WRITE   write to neoledd failed (details in log)
         ERR_COM     comunication error, for example wrong frame length.
 
-States (None = doesn't change anything, last written data stays)
-    PIXELS_READY        first state after startup and after client disconnects.
-    PIXELS_CONNNECTED   state when client is connected, untill first show().
-    PIXELS_SHUTDOWN     state when neoledd stops (systemctl stop)
+    States (None = doesn't change anything, last written data stays)
+        PIXELS_READY        first state after startup and after client disconnects.
+        PIXELS_CONNNECTED   state when client is connected, untill first show().
+        PIXELS_SHUTDOWN     state when neoledd stops (systemctl stop)
 
 
 ## Installation:
