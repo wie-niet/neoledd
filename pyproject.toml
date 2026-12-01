@@ -1,0 +1,10 @@
+[project]
+name = "neoledd"
+version = "0.1.0"
+description = "Simple unix-file-socket pixel-service for neoled strip, runs as root (for /dev/mem access)."
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "adafruit-circuitpython-neopixel",
+    "rpi-ws281x",
+]
