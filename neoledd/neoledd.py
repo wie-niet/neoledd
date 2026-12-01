@@ -1,33 +1,26 @@
 #!/usr/bin/env python3
 """
-neoledd - dom pixel-service voor de 30-leds strip. Draait als root.
+neoledd - simple unix file socket pixel-service for neoled strip. Runs as root (for /dev/mem access)
 
-Protocol (binair, over een Unix stream-socket, maximaal 1 client):
-    Bij het verbinden stuurt de service 1 byte terug:
-        OK        client geaccepteerd
-        ERR_CONN  geweigerd: er is al een client verbonden (verbinding wordt gesloten)
-    Daarna per bericht van de client:
-        [len][len bytes data]       len moet N*3 = 90 zijn (R,G,B per pixel)
-    Antwoord per bericht: 1 byte
-        OK         frame op de strip gezet
-        ERR_WRITE  schrijven naar de strip mislukt (details in de log)
-        ERR_COM    communicatiefout, bijv. len != 90 (het bericht wordt genegeerd)
 
-States (None = strip met rust laten, anders een lijst van NEOPIXEL_N (r, g, b)):
-    PIXELS_READY      bij het opstarten en nadat de client weg is
-                       (netjes gesloten, crash of kill -9)
-    PIXELS_CONNECTED  zodra een client verbindt
-    PIXELS_SHUTDOWN   als neoledd zelf stopt (systemctl stop, Ctrl-C, crash)
+Protocol (binair, Unix stream-socket, max 1 client):
+    When connected service sends 1 byte:
+        OK          client geaccepteerd
+        ERR_CONN    connection refused: already 1 client connected. (connection closed)
 
-Installatie (eenmalig):
-    install.sh
-Remove:
-    sudo systemctl disable --now neoledd
-    sudo rm /etc/systemd/system/neoledd.service /opt/neoledd/neoledd.py
-    sudo rm -rf /opt/neoledd/
-    sudo systemctl daemon-reload
+    Request message block from client:
+        [len][len bytes data]       len is N*3 (R,G,B per pixel)
 
-Logs: journalctl -u neoledd
+    Answer byte from neoledd:
+        OK          pixels writte to neoledd succesfully
+        ERR_WRITE   write to neoledd failed (details in log)
+        ERR_COM     comunication error, for example wrong frame length.
+
+States (None = doesn't change anything, last written data stays)
+    PIXELS_READY        first state after startup and after client disconnects.
+    PIXELS_CONNNECTED   state when client is connected, untill first show().
+    PIXELS_SHUTDOWN     state when neoledd stops (systemctl stop)
+
 """
 import logging
 import os
@@ -49,12 +42,14 @@ GROUP = "neoledd"
 NEOPIXEL_PIN = board.D13
 NEOPIXEL_N = 30
 
-NEOPIXEL_BRIGHTNESS = 0.3             # harde begrenzing, ongeacht wat de client stuurt
+NEOPIXEL_BRIGHTNESS = 0.3
 
 
-# States: None of een lijst van NEOPIXEL_N kleuren. Voorbeelden:
-#   [(0, 0, 0)] * NEOPIXEL_N                          alles uit
-#   [(40, 0, 0)] * 20 + [(0, 0, 0)] * 10     on_air-zone zwak rood, progressbar uit
+# States: None or list of NEOPIXEL_N colors. 
+# Example:
+#
+#   [(0, 0, 0)] * NEOPIXEL_N                # all off
+#   [(40, 0, 0)] * 20 + [(0, 0, 0)] * 10    # first 20 pixels low-red, last 10 pixels off
 
 PIXELS_READY = [(0, 0, 40)] * 20 + [(0, 0, 200),(0, 0, 0),(0, 0, 200),(0, 0, 0),(0, 0, 200)] + [(0, 0, 0)] * 5 # on_air off + 3 blok
 PIXELS_CONNECTED = [(0, 0, 0)] * 20 + [(0, 0, 200),(0, 0, 0),(0, 0, 200)] + [(0, 0, 0)] * 7 # on_air off + 2 blok
@@ -63,7 +58,7 @@ PIXELS_SHUTDOWN = [(0, 0, 0)] * 20 + [(0, 0, 200)] + [(0, 0, 0)] * 9 #  on_air o
 
 # COM settings
 FRAME_BYTES = NEOPIXEL_N * 3
-# Statuscodes (moeten overeenkomen met ledclient.py)
+# Statuscodes (same as neoledd_client.py)
 OK = 0x00
 ERR_WRITE = 0x01
 ERR_COM = 0x02
@@ -127,10 +122,10 @@ class Server:
                 pass
             conn.close()
             return
-        conn.settimeout(2)                # een client die antwoorden niet leest, wordt gedropt
+        conn.settimeout(2)                # no answer -> drops client
         self.strip.write_or_none(PIXELS_CONNECTED)
         try:
-            conn.sendall(bytes([OK]))     # pas nu mag de client verder
+            conn.sendall(bytes([OK]))     # OK, ready for normal opperation
         except OSError:
             conn.close()
             self.strip.write_or_none(PIXELS_READY)
@@ -154,14 +149,14 @@ class Server:
             chunk = self.client.recv(4096)
         except OSError:
             chunk = b""
-        if not chunk:                     # EOF: netjes gesloten of gecrasht
+        if not chunk:                     # EOF: closed or crashed
             self.drop()
             return
         self.buf += chunk
         while self.buf:
             length = self.buf[0]
             if len(self.buf) < 1 + length:
-                break                     # bericht nog niet compleet
+                break                     # message not complete, keep reading
             payload = bytes(self.buf[1:1 + length])
             del self.buf[:1 + length]
             status = self.process(payload)
@@ -192,7 +187,7 @@ def main():
     strip = Strip()
     strip.write_or_none(PIXELS_READY)
 
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))   # SIGINT geeft KeyboardInterrupt
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))   # SIGINT, KeyboardInterrupt
 
     if os.path.exists(SOCK):
         os.unlink(SOCK)
