@@ -4,6 +4,7 @@ Simple unix file socket pixel-service for neoled strip. Runs as root (for /dev/m
 
 
 Protocol (binair, Unix stream-socket, max 1 client):
+
     When connected service sends 1 byte:
         OK          client geaccepteerd
         ERR_CONN    connection refused: already 1 client connected. (connection closed)
@@ -28,11 +29,13 @@ will install into '/opt/neoledd/'.
     ./install.sh
 
 ## Usage:
-systemctl start neoledd
-systemctl stop neoledd
-systemctl restart neoledd
+    # use systemctl:
+    systemctl start neoledd
+    systemctl stop neoledd
+    systemctl restart neoledd
 
-Logs: 'journalctl -u neoledd'
+    # Logs: 
+    journalctl -u neoledd
 
 
 ## Remove:
